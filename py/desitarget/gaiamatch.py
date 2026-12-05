@@ -1413,7 +1413,7 @@ def make_gaia_files(dr="dr2", numproc=32, download=False):
         - if numproc==1, use the serial code instead of the parallel code.
         - Runs in ~26/20 hours for "dr2"/"edr3" if download is ``True``.
         - Runs in 1-2 hours with numproc=32 if download is ``False``.
-        - Runs in well under an hour for Gaia DR4 with numproc=64.
+        - Runs in 0.5-1 hours for Gaia DR4 with numproc=64.
     """
     t0 = time()
     log.info('Begin making Gaia files...t={:.1f}s'.format(time()-t0))
