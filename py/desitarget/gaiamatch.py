@@ -18,6 +18,8 @@ import requests
 import pickle
 from glob import glob
 from time import time
+from multiprocessing import Pool
+from functools import partial
 import healpy as hp
 from . import __version__ as desitarget_version
 from desiutil import depend
@@ -30,6 +32,7 @@ from desimodel.footprint import radec2pix
 from astropy.coordinates import SkyCoord
 from astropy import units as u
 from astropy.io import ascii
+from pathlib import Path
 
 # ADM set up the DESI default logger
 from desiutil.log import get_logger
@@ -100,7 +103,7 @@ edr3datamodel = np.array([], dtype=[
     ('EDR3_PMDEC', '>f4'), ('EDR3_PMDEC_IVAR', '>f4')
 ])
 
-# ADM the current data model for READING from Gaia EDR3 files.
+# ADM the current data model for READING from Gaia DR3 files.
 indr3datamodel = np.array([], dtype=[
     ('SOURCE_ID', '>i8'), ('REF_CAT', 'S2'), ('REF_EPOCH', '>f4'), ('RA', '>f8'),
     ('RA_ERROR', '>f8'), ('DEC', '>f8'), ('DEC_ERROR', '>f8'),
@@ -117,7 +120,7 @@ indr3datamodel = np.array([], dtype=[
     ('PMDEC', '>f4'), ('PMDEC_ERROR', '>f4')
 ])
 
-# ADM the current data model for WRITING to Gaia EDR3 files.
+# ADM the current data model for WRITING to Gaia DR3 files.
 dr3datamodel = np.array([], dtype=[
     ('REF_ID', '>i8'), ('REF_CAT', 'S2'), ('REF_EPOCH', '>f4'), ('DR3_RA', '>f8'),
     ('DR3_RA_IVAR', '>f8'), ('DR3_DEC', '>f8'), ('DR3_DEC_IVAR', '>f8'),
@@ -132,6 +135,36 @@ dr3datamodel = np.array([], dtype=[
     ('DR3_PARALLAX', '>f4'), ('DR3_PARALLAX_IVAR', '>f4'),
     ('DR3_PMRA', '>f4'), ('DR3_PMRA_IVAR', '>f4'),
     ('DR3_PMDEC', '>f4'), ('DR3_PMDEC_IVAR', '>f4')
+])
+
+# ADM the current data model for READING from Gaia DR4 files.
+indr4datamodel = np.array([], dtype=[
+    ('SOURCE_ID', '>i8'), ('REF_CAT', 'S2'), ('REF_EPOCH', '>f4'), ('RA', '>f8'),
+    ('RA_ERROR', '>f8'), ('DEC', '>f8'), ('DEC_ERROR', '>f8'),
+    ('PHOT_G_MEAN_MAG', '>f4'), ('PHOT_G_MEAN_FLUX_OVER_ERROR', '>f4'),
+    ('PHOT_BP_MEAN_MAG', '>f4'), ('PHOT_BP_MEAN_FLUX_OVER_ERROR', '>f4'),
+    ('PHOT_RP_MEAN_MAG', '>f4'), ('PHOT_RP_MEAN_FLUX_OVER_ERROR', '>f4'),
+    ('PHOT_G_N_OBS', '>i4'), ('ASTROMETRIC_EXCESS_NOISE', '>f4'),
+    ('ASTROMETRIC_SIGMA5D_MAX', '>f4'), ('RUWE', '>f4'),
+    ('IPD_GOF_HARMONIC_AMPLITUDE', '>f4'), ('IPD_FRAC_MULTI_PEAK', '>i1'),
+    ('PARALLAX', '>f4'), ('PARALLAX_ERROR', '>f4'),
+    ('PMRA', '>f4'), ('PMRA_ERROR', '>f4'),
+    ('PMDEC', '>f4'), ('PMDEC_ERROR', '>f4')
+])
+
+# ADM the current data model for WRITING to Gaia DR4 files.
+dr4datamodel = np.array([], dtype=[
+    ('REF_ID', '>i8'), ('REF_CAT', 'S2'), ('REF_EPOCH', '>f4'), ('DR4_RA', '>f8'),
+    ('DR4_RA_IVAR', '>f8'), ('DR4_DEC', '>f8'), ('DR4_DEC_IVAR', '>f8'),
+    ('DR4_PHOT_G_MEAN_MAG', '>f4'), ('DR4_PHOT_G_MEAN_FLUX_OVER_ERROR', '>f4'),
+    ('DR4_PHOT_BP_MEAN_MAG', '>f4'), ('DR4_PHOT_BP_MEAN_FLUX_OVER_ERROR', '>f4'),
+    ('DR4_PHOT_RP_MEAN_MAG', '>f4'), ('DR4_PHOT_RP_MEAN_FLUX_OVER_ERROR', '>f4'),
+    ('DR4_PHOT_G_N_OBS', '>i4'), ('DR4_ASTROMETRIC_EXCESS_NOISE', '>f4'),
+    ('DR4_ASTROMETRIC_SIGMA5D_MAX', '>f4'), ('DR4_RUWE', '>f4'),
+    ('DR4_IPD_GOF_HARMONIC_AMPLITUDE', '>f4'), ('DR4_IPD_FRAC_MULTI_PEAK', '>i1'),
+    ('DR4_PARALLAX', '>f4'), ('DR4_PARALLAX_IVAR', '>f4'),
+    ('DR4_PMRA', '>f4'), ('DR4_PMRA_IVAR', '>f4'),
+    ('DR4_PMDEC', '>f4'), ('DR4_PMDEC_IVAR', '>f4')
 ])
 
 dr3datamodellight = np.array([], dtype=[
@@ -195,7 +228,7 @@ indr3datamodelfull = np.array([], dtype=[
     ('EBPMINRP_GSPPHOT_UPPER', '>f4'), ('LIBNAME_GSPPHOT', '<U13')
 ])
 
-# ADM the data model for reading ALL columns from Gaia DR3 files.
+# ADM the data model for writing ALL columns to Gaia DR3 files.
 dr3datamodelfull = np.array([], dtype=[
     ('SOLUTION_ID', '>i8'), ('DESIGNATION', '<U26'), ('REF_ID', '>i8'),
     ('RANDOM_INDEX', '>i8'), ('REF_CAT', 'S2'), ('REF_EPOCH', '>f4'), ('RA', '>f8'),
@@ -257,11 +290,11 @@ def check_gaia_survey(dr):
     Parameters
     ----------
     dr : :class:`str`
-        Name of a Gaia data release. Options are "dr2", "edr3", "dr3". If
-        one of those options isn't passed, a ValueError is raised.
+        Name of a Gaia data release. Options are "dr2", "edr3", "dr3",
+        "dr4". If one of those isn't passed, a ValueError is raised.
     """
     # ADM allowed Data Releases for input.
-    droptions = ["dr2", "edr3", "dr3"]
+    droptions = ["dr2", "edr3", "dr3", "dr4"]
     if dr not in droptions:
         msg = "input dr must be one of {}".format(droptions)
         log.critical(msg)
@@ -274,7 +307,8 @@ def get_gaia_dir(dr="dr2"):
     Parameters
     ----------
     dr : :class:`str`, optional, defaults to "dr2"
-        Name of a Gaia data release. Options are "dr2", "edr3", "dr3"
+        Name of a Gaia data release. Options are "dr2", "edr3", "dr3",
+        "dr4".
 
     Returns
     -------
@@ -672,7 +706,7 @@ def make_gaia_light_dr3(numproc=128):
     return
 
 
-def scrape_gaia(dr="dr2", nfiletest=None):
+def scrape_gaia(dr="dr2", nfiletest=None, numproc=32):
     """Retrieve the bulk CSV files released by the Gaia collaboration.
 
     Parameters
@@ -683,6 +717,10 @@ def scrape_gaia(dr="dr2", nfiletest=None):
         For "dr3" the directory used is actually $GAIA_DIR/../gaia_dr3
     nfiletest : :class:`int`, optional, defaults to ``None``
         If an integer is sent, only retrieve this number of files, for testing.
+        Does not work for Gaia DR4, which is all already quite fast.
+    numproc : :class:`int`, optional, defaults to 32
+        The number of processes to parallelize across when converting
+        .parquet files .csv files (not relevant for DR2, EDR3, DR3).
 
     Returns
     -------
@@ -690,12 +728,18 @@ def scrape_gaia(dr="dr2", nfiletest=None):
         But the archived Gaia CSV files are written to $GAIA_DIR/csv. For
         "edr3" the directory actually written to is $GAIA_DIR/../gaia_edr3.
         For "dr3" the written directory is $GAIA_DIR/../gaia_dr3.
+
     Notes
     -----
         - The environment variable $GAIA_DIR must be set.
         - Runs in about 26 hours for 61,234 Gaia DR2 files.
         - Runs in about 19 hours for 3,386 Gaia EDR3 files.
     """
+    # ADM new special approach needed as of Gaia DR4 as the bulk files
+    # ADM are now stored as .parquet files.
+    if dr == "dr4":
+        gaia_parquet_to_csv(dr)
+
     # ADM check that the GAIA_DIR is set and retrieve it.
     gaiadir = get_gaia_dir(dr)
 
@@ -826,6 +870,187 @@ def hpx_pickle_from_fits(dr="dr2"):
     return
 
 
+def gaia_parquet_to_csv_one(parquet_file, parquetdir, csvdir):
+    """Convert a single file from .parquet format to .csv format.
+
+    Parameters
+    ----------
+    parquet_file : :class:`str`
+        Name of a .parquet file.
+    parquetdir : :class:`str`
+        Name of the directory that contains the .parquet file.
+    csvdir : :class:`str`
+        Name of the directory to which to write the .csv file.
+
+    Returns
+    -------
+    :class:`str`
+        The state of the processed file ("SKIP", "OK", "ERROR").
+    :class:`str`
+        The name of the .parquet file being processed.
+    :class:`float`
+        The elapsed time to process the file.
+
+    Notes
+    -----
+        - Authored in collaboration with ChatGPT.
+    """
+    # ADM keep pyarrow local so it isn't a broad dependency.
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    import pyarrow.csv as csv
+
+    # ADM use PyArrow record batches to improve memory usage.
+    batch_size = 100000
+
+    parquetdir = Path(parquetdir)
+    csvdir = Path(csvdir)
+
+    parquet_file = Path(parquet_file)
+
+    relative_path = parquet_file.relative_to(parquetdir)
+    csv_file = (csvdir / relative_path).with_suffix(".csv")
+
+    csv_file.parent.mkdir(parents=True, exist_ok=True)
+
+    # Skip previously completed files
+    if csv_file.exists():
+        return ("SKIP", parquet_file.name, 0)
+
+    temp_file = csv_file.with_suffix(".csv.tmp")
+
+    start = time()
+
+    try:
+        parquet = pq.ParquetFile(parquet_file)
+
+        with csv.CSVWriter(
+            str(temp_file),
+            parquet.schema_arrow
+        ) as writer:
+
+            for batch in parquet.iter_batches(
+                batch_size=batch_size,
+                use_threads=False
+            ):
+                writer.write(batch)
+
+        os.replace(temp_file, csv_file)
+
+        elapsed = time() - start
+
+        return ("OK", parquet_file.name, elapsed)
+
+    except Exception as e:
+
+        if temp_file.exists():
+            temp_file.unlink()
+
+        return ("ERROR", parquet_file.name, str(e))
+
+
+def gaia_parquet_to_csv(dr="dr4", numproc=32):
+    """Convert files in $GAIA_DIR/parquet to files in $GAIA_DIR/csv.
+
+    Parameters
+    ----------
+    dr : :class:`str`, optional, defaults to "dr4"
+        Name of a Gaia data release. Options are "dr4". The assumed input
+        and output root directory is $GAIA_DIR/../gaia_dr4 (for
+        historical reasons as $GAIA_DIR points to gaia_dr2).
+    numproc : :class:`int`, optional, defaults to 32
+        The number of parallel processes to use.
+
+    Returns
+    -------
+    Nothing
+        But the .parquet files in $GAIA_DIR/parquet are converted to .csv
+        files in $GAIA_DIR/csv.
+
+    Notes
+    -----
+        - The environment variable $GAIA_DIR must be set.
+        - if numproc==1, use the serial instead of the parallel code.
+        - Runs in ~10 minutes with numproc=32 for 2813 Gaia DR4 files.
+        - Runs in ~6 minutes with numproc=64 for 2813 Gaia DR4 files.
+        - Authored in collaboration with ChatGPT.
+    """
+    # ADM construct the directories for reading/writing files.
+    gaiadir = Path(get_gaia_dir(dr))
+    parquetdir = Path(os.path.join(gaiadir, 'parquet'))
+    csvdir = Path(os.path.join(gaiadir, 'csv'))
+
+    # ADM the .parquet files must be in place. Better to use the existing
+    # ADM Gaia script to get them rather than make an unlicensed spinoff.
+    msg = f"{parquetdir} must exist and be populated with .parquet files!\n\n"
+    msg += "Get the .parquet files with the Gaia bulk_download script, e.g.:\n\n"
+    msg += f"mkdir -p {parquetdir}\n"
+    msg += f"cd {parquetdir}\n"
+    msg += "wget https://www.cosmos.esa.int/documents/3414525/4298368/bulk_download.sh\n"
+    msg += "chmod +x ./bulk_download.sh\n"
+    msg += "salloc --nodes 1 --qos interactive --time 01:00:00 --constraint cpu\n"
+    msg += './bulk_download.sh "gdr4/GaiaSource/" --parallel 128'
+    if parquetdir.is_dir():
+        files = sorted(parquetdir.rglob("*.parquet"))
+        if len(files) == 0:
+            log.critical(msg)
+            raise ValueError(msg)
+    else:
+        log.critical(msg)
+        raise ValueError(msg)
+
+    csvdir.mkdir(parents=True, exist_ok=True)
+
+    log.info(f"Found {len(files)} Parquet files")
+    log.info(f"Using {numproc} processes")
+
+    start = time()
+
+    completed = 0
+    skipped = 0
+    errors = 0
+
+    worker = partial(gaia_parquet_to_csv_one,
+                     parquetdir=parquetdir, csvdir=csvdir)
+
+    with Pool(processes=numproc) as pool:
+
+        for result in pool.imap_unordered(
+            worker,
+            files,
+            chunksize=1
+        ):
+
+            status, filename, elapsed = result
+
+            if status == "OK":
+                completed += 1
+                print(
+                    f"[{completed + skipped + errors}/{len(files)}] "
+                    f"OK   {filename} ({elapsed:.1f}s)",
+                    flush=True
+                )
+
+            elif status == "SKIP":
+                skipped += 1
+
+            else:
+                errors += 1
+                print(f"ERROR {filename}: {elapsed}", flush=True)
+
+    total_time = time() - start
+
+    log.info("\nConversion summary")
+    log.info("------------------")
+    log.info(f"Converted: {completed}")
+    log.info(f"Skipped:   {skipped}")
+    log.info(f"Errors:    {errors}")
+    log.info(f"Total:     {len(files)}")
+    log.info(f"Elapsed:   {total_time / 60:.1f} minutes")
+
+    return
+
+
 def gaia_csv_to_fits(dr="dr2", numproc=32,
                      mopup=False, full=False, boolfix=False, outdir=None):
     """Convert files in $GAIA_DIR/csv to files in $GAIA_DIR/fits.
@@ -876,6 +1101,7 @@ def gaia_csv_to_fits(dr="dr2", numproc=32,
         - Runs in 1-2 hours with numproc=32 for 3,386 Gaia EDR3 files.
         - Runs in ~4.5 hours with numproc=16 for 3,386 Gaia DR3 files.
         - Runs in 1-2 hours with numproc=64 for DR3 on Perlmutter CPUs.
+        - Runs in ~20 minutes with numproc=64 for 2,813 DR4 DR4 files.
     """
     # ADM the resolution at which the Gaia HEALPix files should be stored.
     nside = _get_gaia_nside()
@@ -954,6 +1180,8 @@ def gaia_csv_to_fits(dr="dr2", numproc=32,
             done = np.zeros(nobjs, dtype=indr3datamodel.dtype)
             if full:
                 done = np.zeros(nobjs, dtype=indr3datamodelfull.dtype)
+        elif dr == "dr4":
+            done = np.zeros(nobjs, dtype=indr4datamodel.dtype)
         for col in done.dtype.names:
             if col == 'REF_CAT':
                 if dr == "dr2":
@@ -962,13 +1190,15 @@ def gaia_csv_to_fits(dr="dr2", numproc=32,
                     done[col] = 'G3'
                 elif dr == "dr3":
                     done[col] = 'GW'
+                elif dr == "dr4":
+                    done[col] = 'G4'
             else:
-                # ADM as of dr3, Gaia writes empty columns as "null".
-                if dr != "dr2" and dr != "edr3":
+                # ADM for dr3, Gaia wrote empty columns as "null".
+                if dr == "dr3":
                     ii = np.array([val == "null"
                                    for val in fitstable[col.lower()]])
                     fitstable[col.lower()][ii] = 0
-                done[col] = fitstable[col.lower()]
+                    done[col] = fitstable[col.lower()]
         fitsio.write(outfile, done, extname='GAIAFITS')
 
         # ADM return the HEALPixels that this file touches.
@@ -1056,6 +1286,7 @@ def gaia_fits_to_healpix(dr="dr2", numproc=32):
         - Runs in 1-2 hours with numproc=32 for 61,234 Gaia DR2 files.
         - Runs in ~15 minutes with numproc=32 for 3,386 Gaia EDR3 files.
         - Runs in ~20 minutes with numproc=32 for 3,386 Gaia DR3 files.
+        - Runs in ~5 minutes with numproc=64 for 2,813 Gaia DR4 files.
     """
     # ADM the resolution at which the Gaia HEALPix files should be stored.
     nside = _get_gaia_nside()
