@@ -1385,24 +1385,24 @@ def make_gaia_files(dr="dr2", numproc=32, download=False):
     Parameters
     ----------
     dr : :class:`str`, optional, defaults to "dr2"
-        Name of a Gaia data release. Options are "dr2", "edr3". For
-        "edr3" the directory used is actually $GAIA_DIR/../gaia_edr3.
+        Name of a Gaia data release. Options are "dr2", "edr3", "dr3",
+        "dr4". Directory used is $GAIA_DIR/../gaia_$dr.
     numproc : :class:`int`, optional, defaults to 32
         The number of parallel processes to use.
     download : :class:`bool`, optional, defaults to ``False``
-        If ``True`` then wget the Gaia DR2 csv files from ESA.
+        If ``True`` then wget the Gaia files from ESA.
 
     Returns
     -------
     Nothing
         But produces:
-        - Full Gaia DR2 CSV files in $GAIA_DIR/csv.
+        - Full Gaia CSV files in $GAIA_DIR/../gaia_$dr/csv.
         - FITS files with columns from `ingaiadatamodel` or
-        `inedr3datamodel` in $GAIA_DIR/fits.
-        - FITS files reorganized by HEALPixel in $GAIA_DIR/healpix.
+        `inedr3datamodel` (etc.) in $GAIA_DIR/../gaia_$dr/fits.
+        - FITS files by HEALPixel in $GAIA_DIR/../gaia_$dr/healpix.
 
-        The HEALPixel sense is nested with nside=_get_gaia_nside(), and
-        each file in $GAIA_DIR/healpix is called healpix-xxxxx.fits,
+        The HEALPixel sense is nested with nside=_get_gaia_nside(), files
+        in $GAIA_DIR/../gaia_$dr/healpix are named healpix-xxxxx.fits,
         where xxxxx corresponds to the HEALPixel number.
 
     Notes
@@ -1411,6 +1411,7 @@ def make_gaia_files(dr="dr2", numproc=32, download=False):
         - if numproc==1, use the serial code instead of the parallel code.
         - Runs in ~26/20 hours for "dr2"/"edr3" if download is ``True``.
         - Runs in 1-2 hours with numproc=32 if download is ``False``.
+        - Runs in well under an hour for Gaia DR4 with numproc=64.
     """
     t0 = time()
     log.info('Begin making Gaia files...t={:.1f}s'.format(time()-t0))
@@ -1431,7 +1432,7 @@ def make_gaia_files(dr="dr2", numproc=32, download=False):
 
     if download:
         scrape_gaia(dr=dr)
-        log.info('Retrieved Gaia files from ESA...t={:.1f}s'.format(time()-t0))
+        log.info('Retrieved/Assembled Gaia files...t={:.1f}s'.format(time()-t0))
 
     gaia_csv_to_fits(dr=dr, numproc=numproc)
     log.info('Converted CSV files to FITS...t={:.1f}s'.format(time()-t0))
