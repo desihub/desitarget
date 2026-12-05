@@ -5,9 +5,15 @@ desitarget Change Log
 5.6.1 (unreleased)
 ------------------
 
-* Added optional keyword to restore pre 5.5.0 MWS_UFD behavior [`PR #918`_].
+* Add Gaia scraping/conversion tools for DR4 [`PR #919`_]. Includes:
+    * Instructions for downloading new .parquet DR4 files from the web.
+    * Function to efficiently convert .parquet files to .csv files.
+    * Update columns to only preserve those in the Gaia DR4 data model.
+    * Minor changes when converting Gaia DR4 .csv files to FITS format.
+* Add optional kwarg to restore pre 5.5.0 MWS_UFD behavior [`PR #918`_].
 
 .. _`PR #918`: https://github.com/desihub/desitarget/pull/918
+.. _`PR #919`: https://github.com/desihub/desitarget/pull/919
 
 5.6.0 (2026-11-02)
 ------------------
