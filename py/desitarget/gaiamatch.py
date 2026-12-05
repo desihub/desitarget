@@ -720,7 +720,7 @@ def scrape_gaia(dr="dr2", nfiletest=None, numproc=32):
         Does not work for Gaia DR4, which is all already quite fast.
     numproc : :class:`int`, optional, defaults to 32
         The number of processes to parallelize across when converting
-        .parquet files .csv files (not relevant for DR2, EDR3, DR3).
+        .parquet files .csv files (only relevant for `dr` of "dr4").
 
     Returns
     -------
@@ -735,10 +735,13 @@ def scrape_gaia(dr="dr2", nfiletest=None, numproc=32):
         - Runs in about 26 hours for 61,234 Gaia DR2 files.
         - Runs in about 19 hours for 3,386 Gaia EDR3 files.
     """
+    t0 = time()
     # ADM new special approach needed as of Gaia DR4 as the bulk files
     # ADM are now stored as .parquet files.
     if dr == "dr4":
-        gaia_parquet_to_csv(dr)
+        gaia_parquet_to_csv(dr, numproc=numproc)
+        log.info('Done...t={:.1f}s'.format(time()-t0))
+        return
 
     # ADM check that the GAIA_DIR is set and retrieve it.
     gaiadir = get_gaia_dir(dr)
@@ -775,7 +778,6 @@ def scrape_gaia(dr="dr2", nfiletest=None, numproc=32):
     nfiles = len(filelist)
 
     # ADM loop through the filelist.
-    t0 = time()
     stepper = nfiles//600
     for nfile, fileinfo in enumerate(filelist):
         # ADM make the wget command to retrieve the file and issue it.
@@ -1431,7 +1433,7 @@ def make_gaia_files(dr="dr2", numproc=32, download=False):
                 raise ValueError(msg)
 
     if download:
-        scrape_gaia(dr=dr)
+        scrape_gaia(dr=dr, numproc=numproc)
         log.info('Retrieved/Assembled Gaia files...t={:.1f}s'.format(time()-t0))
 
     gaia_csv_to_fits(dr=dr, numproc=numproc)
